@@ -1,0 +1,2 @@
+- Inter-Black.ttf: Inter (verkleinerte Fassung), The Inter Project Authors, SIL Open Font License 1.1, https://github.com/rsms/inter. Voller Text: LIZENZ-Inter-OFL.txt
+- gesicht-yunet.onnx: YuNet, Shiqi Yu, MIT, https://github.com/opencv/opencv_zoo. Voller Text: LIZENZ-YuNet-MIT.txt
