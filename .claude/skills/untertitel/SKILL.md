@@ -6,7 +6,7 @@ disable-model-invocation: true
 ---
 
 1. Hol den Text: Befehl `transkript`.
-2. Lies ihn und korrigiere offensichtliche Hörfehler (Namen, Marken, Fachwörter) direkt in der ausgegebenen JSON-Datei. Ändere nur das Feld `wort`, nie die Zeiten, und erfinde nichts dazu. Bist du bei einem Namen unsicher, nenn ihn am Ende.
+2. Lies ihn und korrigiere offensichtliche Hörfehler (Namen, Marken, Fachwörter) direkt in der ausgegebenen JSON-Datei. Ändere nur das Feld `wort`, nie die Zeiten, und erfinde nichts dazu. Hat das Abhören Text erfunden oder doppelt (unsinniger Satz, viele Wörter fast zur selben Zeit), setz `wort` dort auf `""`, dann wird es nicht gezeigt. Bist du bei einem Namen unsicher, nenn ihn am Ende.
 3. Brenn ein: Befehl `untertitel`. Andere Farbe für das aktive Wort: `--farbe "#60A5FA"`.
 
 Werkzeug: `uv run --script "${CLAUDE_SKILL_DIR}/../video-schnitt/schnitt.py" <befehl> [video]`, gestartet im Ordner des Videos.

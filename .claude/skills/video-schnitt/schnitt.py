@@ -144,6 +144,15 @@ print(json.dumps({'sprache': inf.language, 'worte': worte}))
 """
 
 
+def ohne_erfundenes(worte):
+    """Das Sprachmodell erfindet manchmal Text und quetscht ihn in einen Augenblick: solche Häufungen fallen weg."""
+    weg = set()
+    for i in range(len(worte) - 4):
+        if worte[i + 4]["ende"] - worte[i]["start"] < .3:
+            weg.update(range(i, i + 5))
+    return [w for i, w in enumerate(worte) if i not in weg]
+
+
 def transkript(video, ablage, modell):
     if ablage.exists():
         return json.loads(ablage.read_text("utf-8"))
@@ -154,7 +163,7 @@ def transkript(video, ablage, modell):
     if h.returncode:
         sys.exit("Abhören fehlgeschlagen:\n" + h.stderr.decode(errors="replace")[-1500:])
     d = json.loads(h.stdout.decode("utf-8").splitlines()[-1])
-    worte = d["worte"]
+    worte = d["worte"] = ohne_erfundenes(d["worte"])
     ablage.parent.mkdir(exist_ok=True)
     ablage.write_text("{\"sprache\": " + json.dumps(d["sprache"]) + ", \"worte\": [\n" +
                       ",\n".join(json.dumps(w, ensure_ascii=False) for w in worte) + "\n]}\n", "utf-8")
@@ -410,7 +419,7 @@ def rendern(video, st, ablage, modell):
         lut = farbwerte(proben) if "farbe" in S and proben else None
         ut = None
         if "untertitel" in S:
-            w = [dict(x) for x in transkript(video, ablage, modell)["worte"]]
+            w = [dict(x) for x in transkript(video, ablage, modell)["worte"] if x["wort"].strip()]
             for x in w:
                 x["start"], x["ende"] = abbilden(x["start"], stuecke), abbilden(x["ende"], stuecke)
             for p, x in zip(w, w[1:]):
@@ -495,6 +504,7 @@ def main():
     st = json.loads(stand.read_text("utf-8")) if stand.exists() else {"schritte": {}}
     if a.befehl == "transkript":
         d, zeile, start = transkript(video, ablage, a.modell), [], None
+        d["worte"] = [w for w in d["worte"] if w["wort"].strip()]
         for i, w in enumerate(d["worte"]):
             start = w["start"] if start is None else start
             zeile.append(w["wort"])
