@@ -7,7 +7,7 @@ Fünf Befehle für Claude, die ein Sprechvideo fertig schneiden. Geschnitten wir
 | `/pausen` | Pausen und Leerstellen fallen raus |
 | `/untertitel` | Untertitel, die Wort für Wort aufpoppen |
 | `/zoom` | Das Bild springt an den wichtigen Stellen näher ran |
-| `/farbe` | Satter, einheitlicher Look |
+| `/farbe` | Weicher Film-Look, abgestimmt auf dein Gesicht |
 | `/ton` | Stimme überall gleich laut, weniger Rauschen |
 
 ## Was du brauchst

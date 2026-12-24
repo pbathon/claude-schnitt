@@ -244,33 +244,57 @@ def hlg_lut(ziel):
     ziel.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join("%.5f %.5f %.5f" % tuple(z) for z in out))
 
 
-def farbwerte(proben):
-    """Ein Look fürs ganze Video, aus Stichproben gemessen."""
-    p = np.concatenate([cv2.resize(f, (90, 160)).reshape(-1, 3) for f in proben]).astype(np.float32)
-    lo, hi = np.percentile(p.mean(1), [1, 99])
-    grau = p[(np.ptp(p, axis=1) < 40) & (p.mean(1) > 40) & (p.mean(1) < 230)]
-    wb = np.ones(3)
-    if len(grau) > 0.03 * len(p):
-        m = grau.mean(0)
-        wb = np.clip(1 + 0.5 * (m.mean() / m - 1), .93, 1.07)
-    x = np.arange(256, dtype=np.float32)
-    med = np.median(p.mean(1))
-    unten, spanne = lo * .8, max(120, hi + (255 - hi) * .4 - lo * .8)
-    y = np.clip((x - unten) / spanne, 0, 1)
-    y = y ** np.clip(np.log(.46) / np.log(np.clip((med - unten) / spanne, .15, .85)), .8, 1.2)
-    y = np.clip((y + .18 * (y * y * (3 - 2 * y) - y)) * 255, 0, 255)
-    # schon kräftige Videos kaum noch sättigen, flaue deutlich
-    satt = float(np.median(np.ptp(p, axis=1) / np.maximum(p.max(1), 1)))
-    return {"wb": wb, "hell": y.astype(np.uint8), "satt": float(np.clip(1.75 - 1.3 * satt, 1.04, 1.4))}
+LOOKS = {
+    # licht: Zielhelligkeit fürs Gesicht, kontrast, farbe: Sättigung ohne Haut, haut: Sättigung der Haut, matt: angehobenes Schwarz
+    "film": dict(licht=.57, kontrast=.22, farbe=.92, haut=.96, matt=.035, ton=1),
+    "kraeftig": dict(licht=.61, kontrast=.26, farbe=1.25, haut=1.04, matt=0, ton=0),
+}
 
 
-def farbe(f, w):
-    """Helligkeit und Kontrast nur auf der Helligkeit, damit Hauttöne nicht kippen."""
-    f = cv2.convertScaleAbs(cv2.transform(f, np.diag(w["wb"]).astype(np.float32)))
-    ycc = cv2.cvtColor(f, cv2.COLOR_BGR2YCrCb)
-    k, c = w["satt"], np.arange(256, dtype=np.float32)
-    bunt = np.clip((c - 128) * k + 128, 0, 255).astype(np.uint8)
-    return cv2.cvtColor(cv2.LUT(ycc, np.stack([w["hell"], bunt, bunt], 1).reshape(1, 256, 3)), cv2.COLOR_YCrCb2BGR)
+def gesichtslicht(proben):
+    """Wie hell ist das Gesicht? Danach richtet sich der Look, nicht nach der Wand dahinter."""
+    werte = []
+    for f in proben:
+        k = gesicht_kasten(f)
+        if k is not None:
+            x, y, w, h = (max(0, int(v)) for v in k)
+            t = f[y + h // 5:y + h * 4 // 5, x + w // 5:x + w * 4 // 5, ::-1]
+            if t.size:
+                werte.append(float(np.median(t @ np.array([.2126, .7152, .0722]))) / 255)
+    return float(np.median(werte)) if len(werte) >= max(2, len(proben) // 4) else None
+
+
+def look_lut(ziel, licht, name):
+    """Der Look als Farbtabelle. Ohne Gesicht bleibt die Helligkeit, wie sie ist."""
+    L, Y, n = LOOKS[name], np.array([.2126, .7152, .0722]), 33
+    b, g, r = np.meshgrid(*[np.linspace(0, 1, n)] * 3, indexing="ij")
+    x = np.stack([r, g, b], -1).reshape(-1, 3)
+    hell = lambda q: (q @ Y)[:, None]
+    # Grenzen, damit dunkle Haut dunkel bleibt und helle nicht grau wird
+    gamma = float(np.clip(np.log(L["licht"]) / np.log(np.clip(licht, .05, .95)), .72, 1.08)) if licht else 1.0
+    m = float(np.clip((licht or .5) ** gamma, .25, .75))
+    y = np.clip(hell(x), 1e-4, 1)
+    tief = np.clip(1 - y / .30, 0, 1) ** 1.2
+    h = y ** gamma * (1 - tief) + y * 1.08 * tief  # Schwarz bleibt schwarz
+    k = 1 + L["kontrast"]
+    c = np.where(h < m, m * (np.minimum(h, m) / m) ** k, 1 - (1 - m) * (np.minimum(1 - h, 1 - m) / (1 - m)) ** k)
+    v = c / y
+    a = x * v
+    ya = hell(a)
+    gr, kl = a.max(1, keepdims=True), a.min(1, keepdims=True)
+    satt = (gr - kl) / np.maximum(gr, 1e-3)
+    winkel = np.degrees(np.arctan2(np.sqrt(3) * (a[:, 1:2] - a[:, 2:3]), 2 * a[:, 0:1] - a[:, 1:2] - a[:, 2:3]))
+    haut = np.clip(1 - np.abs(winkel - 22) / 28, 0, 1) ** .5
+    s = L["farbe"] * (1 - haut) + L["haut"] * haut
+    s = 1 + (s - 1) * np.where(s > 1, 1 - satt * .6, 1)
+    s = s * (1 - .65 * np.clip(1 - ya / .28, 0, 1) * (1 - haut))  # kein Farbstich in dunklem Stoff
+    a = ya + (a - ya) * s / np.maximum(1, v ** .35)
+    if L["ton"]:
+        w = np.clip(ya, 0, 1)
+        a = a + (1 - w) ** 2 * np.array([-.006, .003, .010]) + w ** 2 * np.array([.02, .006, -.022])
+    a = L["matt"] + a * (1 - L["matt"] * 1.3)
+    a = np.where(a > .88, .88 + .12 * np.tanh((a - .88) / .12), a)
+    ziel.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join("%.5f %.5f %.5f" % tuple(q) for q in np.clip(a, 0, 1)))
 
 
 # ---------- Untertitel ----------
@@ -352,18 +376,23 @@ class Untertitel:
 
 
 # ---------- Zoom ----------
+def gesicht_kasten(f):
+    k = 640 / max(f.shape[:2])
+    g = cv2.resize(f, None, fx=k, fy=k)
+    d = cv2.FaceDetectorYN.create(str(Path(__file__).parent / "gesicht-yunet.onnx"), "", (g.shape[1], g.shape[0]), 0.7)
+    r = d.detect(g)[1]
+    return None if r is None else max(r, key=lambda q: q[2])[:4] / k
+
+
 def gesicht(proben):
     try:
         tr = []
         for f in proben:
             h, b = f.shape[:2]
-            k = 640 / max(h, b)
-            g = cv2.resize(f, None, fx=k, fy=k)
-            d = cv2.FaceDetectorYN.create(str(Path(__file__).parent / "gesicht-yunet.onnx"), "", (g.shape[1], g.shape[0]), 0.7)
-            r = d.detect(g)[1]
-            if r is not None:
-                x, y, w, hh = max(r, key=lambda q: q[2])[:4]
-                tr.append(((x + w / 2) / k / b, (y + hh / 2) / k / h))
+            kasten = gesicht_kasten(f)
+            if kasten is not None:
+                x, y, w, hh = kasten
+                tr.append(((x + w / 2) / b, (y + hh / 2) / h))
         if len(tr) >= max(2, len(proben) // 4):
             return tuple(float(v) for v in np.median(tr, 0)), True
     except Exception as e:
@@ -443,7 +472,15 @@ def rendern(video, st, ablage, modell):
             d = lauf(["-v", "error", "-ss", f"{t:.2f}", "-i", video.resolve(), "-frames:v", 1, "-vf", ",".join(vf[1:]), "-pix_fmt", "bgr24", "-f", "rawvideo", "-"], cwd=tmp).stdout
             if len(d) == b * h * 3:
                 proben.append(np.frombuffer(d, np.uint8).reshape(h, b, 3))
-        lut = farbwerte(proben) if "farbe" in S and proben else None
+        if "farbe" in S:
+            try:
+                licht = gesichtslicht(proben)
+            except Exception:
+                licht = None
+            if licht is None:
+                print("Kein Gesicht erkannt, der Look lässt die Helligkeit, wie sie ist.")
+            look_lut(tmp / "look.cube", licht, S["farbe"].get("look", "film"))
+            vf += ["format=gbrp10le", "lut3d=file=look.cube"]
         ut = None
         if "untertitel" in S:
             w = [dict(x) for x in transkript(video, ablage, modell)["worte"] if x["wort"].strip()]
@@ -487,8 +524,6 @@ def rendern(video, st, ablage, modell):
                         continue
                     t = n_aus / fps
                     f = letzt.copy()
-                    if lut is not None:
-                        f = farbe(f, lut)
                     for za, ze in zo:
                         if za <= t < ze:
                             f = zoom(f, 1 + .18 * min(1, (t - za + 1 / fps) / .1), mitte)
@@ -520,6 +555,7 @@ def main():
     p.add_argument("video", nargs="?")
     p.add_argument("--luecke", type=float, default=.4, help="Pausen ab dieser Länge in Sekunden rausschneiden")
     p.add_argument("--farbe", default="#FFD60A", help="Farbe des aktiven Worts")
+    p.add_argument("--look", choices=list(LOOKS), default="film", help="Look für den Befehl farbe")
     p.add_argument("--stellen", help="Zoom-Stellen im Original, z. B. 3.2-5.0,9.1-10.4")
     p.add_argument("--modell", default="small", help="Whisper-Modell: small, medium, large-v3-turbo")
     p.add_argument("--weg", action="store_true", help="diesen Schritt wieder entfernen")
@@ -547,7 +583,7 @@ def main():
             if a.befehl == "zoom" and not a.stellen:
                 sys.exit("Für den Zoom fehlen die Stellen: --stellen 3.2-5.0,9.1-10.4 (Zeiten aus dem Befehl transkript)")
             st["schritte"][a.befehl] = {"pausen": {"luecke": a.luecke}, "untertitel": {"farbe": a.farbe},
-                                        "zoom": {"stellen": zoom_stellen(a.stellen or "")}, "farbe": {}, "ton": {}}[a.befehl]
+                                        "zoom": {"stellen": zoom_stellen(a.stellen or "")}, "farbe": {"look": a.look}, "ton": {}}[a.befehl]
     rendern(video, st, ablage, a.modell)
     stand.write_text(json.dumps(st, ensure_ascii=False, indent=1), "utf-8")
 
