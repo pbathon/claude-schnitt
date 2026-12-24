@@ -17,7 +17,7 @@ Fünf Befehle für Claude, die ein Sprechvideo fertig schneiden. Geschnitten wir
 
 ## Installieren
 
-Öffne in der Claude-App den Bereich „Code“, wähle einen beliebigen Ordner und füge das hier ein:
+Wechsle in der Claude-App zu „Code“ (nicht „Chat“ oder „Cowork“), wähle als Umgebung „Lokal“ und einen beliebigen Ordner auf deinem Computer. Dann füg das hier ein:
 
 ```
 Installiere mir die fünf Video-Befehle von https://github.com/pbathon/claude-schnitt
@@ -29,7 +29,7 @@ Danach eine neue Unterhaltung starten, damit Claude die Befehle kennt.
 ## Benutzen
 
 1. Leg dein Video in einen eigenen Ordner.
-2. Öffne diesen Ordner in Claude im Bereich „Code“.
+2. Öffne diesen Ordner in Claude im Bereich „Code“, Umgebung „Lokal“.
 3. Tippe einen Befehl, zum Beispiel `/pausen`.
 4. Das Ergebnis liegt daneben und heißt `dein-video-fertig.mp4`.
 
@@ -45,6 +45,12 @@ Beim ersten Mal lädt Claude ein paar kostenlose Hilfsprogramme und ein Sprachmo
 - Auf Windows und mit HDR-Videos vom iPhone ist das noch nicht ausführlich getestet.
 
 ## Für Claude
+
+Prüf zuerst, wo du läufst. Du musst direkt auf dem Computer des Nutzers arbeiten und in seinen echten Ordner `~/.claude/skills/` schreiben können. Läufst du in einer Cloud-Umgebung, einer Sandbox oder virtuellen Maschine, oder in „Chat“ oder „Cowork“, dann installier nichts und gib auch keine Terminal-Befehle aus. Antworte nur kurz in diesem Sinn und hör dann auf:
+
+> Hier komme ich nicht an deinen Computer. Wechsle in der Claude-App zu „Code“, wähle als Umgebung „Lokal“ und einen beliebigen Ordner, und schick denselben Prompt dort noch einmal. Dann installiere ich dir alles.
+
+Eine normale Nachfrage nach Erlaubnis ist kein solcher Fall: Frag den Nutzer dann einfach und mach weiter.
 
 So installierst du die Befehle:
 
