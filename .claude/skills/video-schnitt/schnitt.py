@@ -96,7 +96,28 @@ def sprache(ton):
     mitten = np.arange(0, len(db) + 100, 100)
     ort = np.array([np.percentile(db[max(0, m - 400):m + 400], 92) if len(db[max(0, m - 400):m + 400]) else laut for m in mitten])
     ort = np.interp(np.arange(len(db)), mitten, np.clip(ort, leise + 8, laut))
-    return db > leise + np.maximum(3.5, 0.2 * (ort - leise))
+    # Handys drehen Stille fast ganz weg. Dann zählt der Abstand zur Stimme, sonst gilt jedes Rascheln als Sprache
+    return db > np.maximum(leise + np.maximum(3.5, 0.2 * (ort - leise)), ort - 27)
+
+
+STIMME = """
+import sys, json, numpy as np
+from faster_whisper.vad import VadOptions, get_speech_timestamps
+ton = np.frombuffer(sys.stdin.buffer.read(), np.float32).copy()
+ton *= min(100, .5 / max(1e-4, float(np.percentile(np.abs(ton), 99.5))))
+o = VadOptions(threshold=.5, min_speech_duration_ms=130, min_silence_duration_ms=200, speech_pad_ms=0)
+print(json.dumps([[t['start'] / 16000, t['end'] / 16000] for t in get_speech_timestamps(ton, o)]))
+"""
+
+
+def stimme(ton):
+    """Wo ist eine menschliche Stimme? Sortiert lautes Rascheln aus, etwa den Griff zum Handy."""
+    b = lauf(["-v", "error", "-f", "f32le", "-ar", SR, "-ac", "1", "-i", "-", "-ar", 16000, "-f", "f32le", "-"], input=ton.tobytes())
+    h = subprocess.run([sys.executable, "-c", STIMME], input=b.stdout, capture_output=True)
+    if h.returncode:
+        print("Hinweis: Stimmerkennung nicht verfügbar, geschnitten wird nur nach Lautstärke.")
+        return []
+    return json.loads(h.stdout.decode("utf-8").splitlines()[-1])
 
 
 def bereiche(maske):
@@ -107,6 +128,8 @@ def bereiche(maske):
 def pausen_schnitt(ton, luecke):
     dauer = len(ton) / SR
     st = [(a / 100, b / 100) for a, b in bereiche(sprache(ton)) if b - a >= 5]
+    da = stimme(ton)
+    st = [x for x in st if any(x[0] < e + .3 and x[1] > a - .3 for a, e in da)] or st
     if not st:
         return [[0, dauer]]
     gruppen = [list(st[0])]
@@ -412,7 +435,11 @@ def rendern(video, st, ablage, modell):
         b, h = int(b * k) // 2 * 2, int(h * k) // 2 * 2
         vf += [f"scale={b}:{h}:flags=lanczos"]
         proben = []
-        for t in np.linspace(.05, .95, 12) * dauer:
+        # nur Stellen ansehen, die im fertigen Video bleiben
+        laengen = np.cumsum([0] + [b_ - a_ for a_, b_ in stuecke])
+        for z in np.linspace(.05, .95, 12) * laengen[-1]:
+            i = min(int(np.searchsorted(laengen, z, "right")) - 1, len(stuecke) - 1)
+            t = stuecke[i][0] + z - laengen[i]
             d = lauf(["-v", "error", "-ss", f"{t:.2f}", "-i", video.resolve(), "-frames:v", 1, "-vf", ",".join(vf[1:]), "-pix_fmt", "bgr24", "-f", "rawvideo", "-"], cwd=tmp).stdout
             if len(d) == b * h * 3:
                 proben.append(np.frombuffer(d, np.uint8).reshape(h, b, 3))
@@ -442,7 +469,7 @@ def rendern(video, st, ablage, modell):
         fehler = open(tmp / "fehler.txt", "w+b")
         schreib = subprocess.Popen([FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{b}x{h}", "-r", str(fps), "-i", "-",
                                     "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", str(wav), "-map", "0:v", "-map", "1:a",
-                                    "-af", "alimiter=limit=0.84:level=disabled", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                                    "-af", f"aresample={SR * 4},alimiter=limit=0.8:level=disabled,aresample={SR}", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
                                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(roh)], stdin=subprocess.PIPE, stderr=fehler)
         gesamt = sum(e - a for a, e in bilder)
