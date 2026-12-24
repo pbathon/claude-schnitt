@@ -1,11 +1,11 @@
 ---
 name: farbe
-description: Gibt einem Handyvideo einen einheitlichen Film-Look.
+description: Gibt einem Handyvideo einen dezenten, einheitlichen Look.
 argument-hint: "[video]"
 disable-model-invocation: true
 ---
 
-Setz den Look: Befehl `farbe`. Er misst, wie hell das Gesicht ist, und stimmt Helligkeit, Kontrast und Farben darauf ab. Standard ist ein weicher Film-Look. Will der Nutzer es satter oder kräftiger: `--look kraeftig`.
+Setz den Look: Befehl `farbe`. Er misst, wie hell das Gesicht ist, und stimmt Helligkeit, Kontrast und Farben darauf ab. Standard ist sehr dezent. Will der Nutzer es satter oder kräftiger: `--look kraeftig`.
 
 Werkzeug: `uv run --script "${CLAUDE_SKILL_DIR}/../video-schnitt/schnitt.py" <befehl> [video]`, gestartet im Ordner des Videos.
 

@@ -245,9 +245,9 @@ def hlg_lut(ziel):
 
 
 LOOKS = {
-    # licht: Zielhelligkeit fürs Gesicht, kontrast, farbe: Sättigung ohne Haut, haut: Sättigung der Haut, matt: angehobenes Schwarz
-    "film": dict(licht=.57, kontrast=.22, farbe=.92, haut=.96, matt=.035, ton=1),
-    "kraeftig": dict(licht=.61, kontrast=.26, farbe=1.25, haut=1.04, matt=0, ton=0),
+    # licht: Zielhelligkeit fürs Gesicht, kontrast, farbe: Sättigung ohne Haut, haut: Sättigung der Haut, mix: Stärke des Ganzen
+    "dezent": dict(licht=.53, kontrast=.08, farbe=1.03, haut=1, mix=.8),
+    "kraeftig": dict(licht=.61, kontrast=.26, farbe=1.25, haut=1.04, mix=1),
 }
 
 
@@ -289,11 +289,8 @@ def look_lut(ziel, licht, name):
     s = 1 + (s - 1) * np.where(s > 1, 1 - satt * .6, 1)
     s = s * (1 - .65 * np.clip(1 - ya / .28, 0, 1) * (1 - haut))  # kein Farbstich in dunklem Stoff
     a = ya + (a - ya) * s / np.maximum(1, v ** .35)
-    if L["ton"]:
-        w = np.clip(ya, 0, 1)
-        a = a + (1 - w) ** 2 * np.array([-.006, .003, .010]) + w ** 2 * np.array([.02, .006, -.022])
-    a = L["matt"] + a * (1 - L["matt"] * 1.3)
     a = np.where(a > .88, .88 + .12 * np.tanh((a - .88) / .12), a)
+    a = x + (a - x) * L["mix"]
     ziel.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join("%.5f %.5f %.5f" % tuple(q) for q in np.clip(a, 0, 1)))
 
 
@@ -479,7 +476,7 @@ def rendern(video, st, ablage, modell):
                 licht = None
             if licht is None:
                 print("Kein Gesicht erkannt, der Look lässt die Helligkeit, wie sie ist.")
-            look_lut(tmp / "look.cube", licht, S["farbe"].get("look", "film"))
+            look_lut(tmp / "look.cube", licht, S["farbe"].get("look", "dezent"))
             vf += ["format=gbrp10le", "lut3d=file=look.cube"]
         ut = None
         if "untertitel" in S:
@@ -555,7 +552,7 @@ def main():
     p.add_argument("video", nargs="?")
     p.add_argument("--luecke", type=float, default=.4, help="Pausen ab dieser Länge in Sekunden rausschneiden")
     p.add_argument("--farbe", default="#FFD60A", help="Farbe des aktiven Worts")
-    p.add_argument("--look", choices=list(LOOKS), default="film", help="Look für den Befehl farbe")
+    p.add_argument("--look", choices=list(LOOKS), default="dezent", help="Look für den Befehl farbe")
     p.add_argument("--stellen", help="Zoom-Stellen im Original, z. B. 3.2-5.0,9.1-10.4")
     p.add_argument("--modell", default="small", help="Whisper-Modell: small, medium, large-v3-turbo")
     p.add_argument("--weg", action="store_true", help="diesen Schritt wieder entfernen")
